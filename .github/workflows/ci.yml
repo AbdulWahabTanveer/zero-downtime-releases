@@ -50,7 +50,7 @@ jobs:
       - name: Dashboard is valid JSON with a stable uid
         run: jq -e '.uid == "zero-downtime-releases" and (.panels | length) > 0' dashboards/zero-downtime-releases.json
       - name: shellcheck (on the runner image)
-        run: shellcheck scripts/*.sh examples/expand-contract/check.sh
+        run: shellcheck -x scripts/*.sh examples/expand-contract/check.sh
 
   image:
     name: Image build and scan
