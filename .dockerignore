@@ -1,0 +1,13 @@
+.git
+.github
+bin
+charts
+ci
+dashboards
+docs
+examples
+live
+scripts
+*.md
+Dockerfile
+.dockerignore

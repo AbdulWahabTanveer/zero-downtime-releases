@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>beacon {{.Version}}</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body data-hex="{{.Hex}}">
+  <main>
+    <header>
+      <p class="eyebrow">zero-downtime-releases</p>
+      <h1>This page was served by <span class="version">{{.Version}}</span></h1>
+      <p class="meta"><span class="swatch"></span>{{.Color}} &middot; pod {{.Pod}} &middot; commit {{.Commit}}</p>
+    </header>
+
+    <section aria-labelledby="sample-title">
+      <h2 id="sample-title">Who is answering right now</h2>
+      <p class="hint">This page asks <code>/api/version</code> four times a second. Each square is one answer, coloured by the release
+        that sent it. During a canary you see the new release take a share of the traffic; if its analysis fails, its squares disappear.</p>
+      <div id="strip" class="strip" aria-live="off"></div>
+      <table id="counts">
+        <thead><tr><th>Release</th><th>Answers</th><th>Errors</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p class="hint" id="state">Starting&hellip;</p>
+    </section>
+
+    <footer>
+      A reference project for canary and blue-green releases with Argo Rollouts.
+      Source: <a href="https://github.com/AbdulWahabTanveer/zero-downtime-releases">github.com/AbdulWahabTanveer/zero-downtime-releases</a>
+    </footer>
+  </main>
+</body>
+</html>

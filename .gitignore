@@ -1,0 +1,5 @@
+bin/
+e2e-results/
+*.log
+.DS_Store
+.env
