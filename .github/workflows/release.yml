@@ -1,0 +1,46 @@
+name: release
+
+# On a version tag (v1.2.3): build the image for amd64 and arm64 and push it to GHCR as 1.2.3,
+# plus 1.2.3-faulty, the same code built to fail 30% of requests, for demonstrating an abort.
+# Nothing here talks to a cluster: a release reaches the live demo when live/values.yaml points
+# at the new tag and Argo CD syncs it.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+  packages: write    # push to GHCR
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: version
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
+      - name: Build and push
+        env:
+          IMAGE: ghcr.io/abdulwahabtanveer/zero-downtime-releases
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          build() { # tag, extra build args
+            local tag="$1"; shift
+            docker buildx build --push --platform linux/amd64,linux/arm64 --provenance=true --sbom=true \
+              -t "$IMAGE:$tag" --build-arg APP_VERSION="$tag" --build-arg GIT_SHA="$GITHUB_SHA" \
+              --label org.opencontainers.image.revision="$GITHUB_SHA" --label org.opencontainers.image.version="$tag" "$@" .
+          }
+          build "$VERSION"
+          build "$VERSION-faulty" --build-arg FAULT_ERROR_RATE=0.3
+          {
+            echo "### $IMAGE:$VERSION"
+            echo "Also pushed: \`$VERSION-faulty\` (fails 30% of requests, for demonstrating an abort)."
+            echo "To release it on the live demo, set \`image.tag: \"$VERSION\"\` in live/values.yaml and merge."
+          } >> "$GITHUB_STEP_SUMMARY"

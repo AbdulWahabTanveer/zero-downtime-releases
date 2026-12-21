@@ -1,0 +1,16 @@
+# The production defaults with the clock sped up: Prometheus scrapes every 5s in CI, so the
+# windows and pauses can be a fraction of what a real cluster uses. Thresholds are unchanged.
+strategy: canary
+ingress:
+  host: beacon.ci.local
+canary:
+  steps:
+    - setWeight: 20
+    - pause: { duration: 45s }
+    - setWeight: 50
+    - pause: { duration: 45s }
+analysis:
+  interval: 10s
+  initialDelay: 20s
+  window: 30s
+  minRequestRate: 1        # the test sends 20 req/s; 20% of that is 4

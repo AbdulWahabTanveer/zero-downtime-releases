@@ -1,0 +1,142 @@
+name: ci
+
+# Every pull request and push: Go tests, the chart rendered and schema-checked for every values
+# combination, image and misconfiguration scans, the expand/contract migration example against
+# real Postgres, and the release itself on kind: a good release with zero failed requests and a
+# faulty one that analysis must abort, for both canary and blue-green.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HELM_VERSION: v4.3.3
+  KUBECONFORM_VERSION: v0.8.0
+
+jobs:
+  go:
+    name: Go tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod }
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - run: go vet ./...
+      - run: go test -race -count=1 ./...
+
+  manifests:
+    name: Chart, Argo CD apps and scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Install kubeconform
+        run: |
+          curl -fsSL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" | tar xz -C /usr/local/bin kubeconform
+      - name: Render and validate (yq is on the runner image)
+        run: scripts/validate.sh
+      - name: Dashboard is valid JSON with a stable uid
+        run: jq -e '.uid == "zero-downtime-releases" and (.panels | length) > 0' dashboards/zero-downtime-releases.json
+      - name: shellcheck (on the runner image)
+        run: shellcheck scripts/*.sh examples/expand-contract/check.sh
+
+  image:
+    name: Image build and scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - run: docker buildx build --load -t ghcr.io/abdulwahabtanveer/zero-downtime-releases:ci --build-arg APP_VERSION=ci --build-arg GIT_SHA=${{ github.sha }} .
+      - name: Scan for fixable HIGH and CRITICAL vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: ghcr.io/abdulwahabtanveer/zero-downtime-releases:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+  iac-scan:
+    name: Misconfiguration scan (Dockerfile, chart)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+
+  migrations:
+    name: Expand/contract example (Postgres 17)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: app, POSTGRES_PASSWORD: ci, POSTGRES_DB: app }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U app" --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Every phase works with every app version that may run during it
+        run: examples/expand-contract/check.sh
+        env: { DATABASE_URL: "postgres://app:ci@localhost:5432/app" }
+
+  e2e:
+    name: Release on kind (${{ matrix.strategy }})
+    needs: [go, manifests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        strategy: [canary, blueGreen]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod }
+      - name: Build the load generator
+        run: go build -o bin/loadgen ./cmd/loadgen
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          version: v0.33.0
+          kubectl_version: v1.35.8
+          cluster_name: zdr
+          config: ci/kind.yaml
+          wait: 120s
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Install the Argo Rollouts kubectl plugin (checksum verified)
+        run: |
+          source ci/versions.env
+          base="https://github.com/argoproj/argo-rollouts/releases/download/${KUBECTL_ARGO_ROLLOUTS}"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "$base/kubectl-argo-rollouts-linux-amd64" -O "$base/argo-rollouts-checksums.txt"
+          grep ' kubectl-argo-rollouts-linux-amd64$' argo-rollouts-checksums.txt | sha256sum -c -
+          sudo install -m 0755 kubectl-argo-rollouts-linux-amd64 /usr/local/bin/kubectl-argo-rollouts
+          kubectl argo rollouts version
+      - name: Traefik, Prometheus, Argo Rollouts and three builds of the app
+        run: scripts/kind-up.sh
+        env: { CLUSTER: zdr }
+      - name: Good release, then a faulty one, under load
+        run: scripts/e2e.sh ${{ matrix.strategy }}
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-${{ matrix.strategy }}
+          path: e2e-results/
+          if-no-files-found: ignore

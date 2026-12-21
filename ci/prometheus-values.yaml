@@ -1,0 +1,16 @@
+# The same chart and annotation-based scraping as the live cluster, with a 5s scrape interval so
+# the analysis windows in ci/values-*.yaml can be short. Nothing else is needed for the test.
+alertmanager: { enabled: false }
+prometheus-pushgateway: { enabled: false }
+kube-state-metrics: { enabled: false }
+prometheus-node-exporter: { enabled: false }
+
+server:
+  retention: 1d
+  persistentVolume: { enabled: false }
+  global:
+    scrape_interval: 5s
+    evaluation_interval: 5s
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }

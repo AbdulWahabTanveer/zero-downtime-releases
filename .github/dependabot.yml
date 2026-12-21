@@ -1,0 +1,6 @@
+version: 2
+updates:
+  - { package-ecosystem: gomod, directory: /, schedule: { interval: weekly }, groups: { go: { patterns: ["*"] } } }
+  # Go images move with the toolchain in go.mod; distroless is pinned by digest and refreshed weekly.
+  - { package-ecosystem: docker, directory: /, schedule: { interval: weekly } }
+  - { package-ecosystem: github-actions, directory: /, schedule: { interval: weekly } }

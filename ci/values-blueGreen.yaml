@@ -1,0 +1,15 @@
+# Blue-green with the clock sped up (see values-canary.yaml). Thresholds are unchanged.
+strategy: blueGreen
+ingress:
+  host: beacon.ci.local
+blueGreen:
+  previewHost: preview.beacon.ci.local
+  smoke:
+    rps: 20
+    duration: 15s
+  postPromotionMeasurements: 3
+analysis:
+  interval: 10s
+  initialDelay: 20s
+  window: 30s
+  minRequestRate: 5        # after the switch the active pods get all 20 req/s

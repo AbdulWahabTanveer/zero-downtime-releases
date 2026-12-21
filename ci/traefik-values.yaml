@@ -1,0 +1,36 @@
+# Traefik as the live cluster runs it (NodePort 30080, CRD provider on, metrics scraped by
+# annotation), minus the parts that only matter behind the host's nginx.
+deployment:
+  replicas: 1
+  podAnnotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "9100"
+
+service:
+  spec:
+    type: NodePort
+
+ports:
+  web:
+    nodePort: 30080
+  websecure:
+    expose: { default: false }
+
+ingressClass:
+  enabled: true
+  isDefaultClass: true
+  name: traefik
+
+providers:
+  kubernetesIngress:
+    enabled: true
+  kubernetesCRD:
+    enabled: true
+
+metrics:
+  prometheus:
+    entryPoint: metrics
+
+resources:
+  requests: { cpu: 20m, memory: 48Mi }
+  limits: { memory: 160Mi }
