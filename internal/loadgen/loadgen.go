@@ -156,6 +156,41 @@ func clone(m map[string]int64) map[string]int64 {
 	return c
 }
 
+// WaitReady polls o.URL until it answers 2xx, for at most timeout. A smoke test calls it first,
+// so it judges a target that is up rather than the seconds before its endpoints exist.
+func WaitReady(ctx context.Context, client *http.Client, o Options, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	tick := time.NewTicker(500 * time.Millisecond)
+	defer tick.Stop()
+	var last string
+	for {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, o.URL, nil)
+		if err != nil {
+			return err
+		}
+		if o.Host != "" {
+			req.Host = o.Host
+		}
+		res, err := client.Do(req)
+		if err == nil {
+			_, _ = io.Copy(io.Discard, res.Body)
+			_ = res.Body.Close()
+			if res.StatusCode >= 200 && res.StatusCode < 300 {
+				return nil
+			}
+			last = res.Status
+		} else {
+			last = err.Error()
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("%s did not answer 2xx within %s (last: %s)", o.URL, timeout, last)
+		case <-tick.C:
+		}
+	}
+}
+
 // Run sends requests at o.RPS until o.Duration passes, o.Requests have been sent or ctx is
 // cancelled, waits for the requests in flight, and returns the totals.
 func Run(ctx context.Context, client *http.Client, o Options) (Summary, error) {

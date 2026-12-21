@@ -22,6 +22,8 @@ import (
 func main() {
 	var o loadgen.Options
 	var out string
+	var wait time.Duration
+	flag.DurationVar(&wait, "wait", 0, "first wait up to this long for the URL to answer 2xx, then start counting (0: start at once)")
 	flag.StringVar(&o.URL, "url", "http://127.0.0.1:8080/api/version", "URL to GET")
 	flag.StringVar(&o.Host, "host", "", "Host header to send (for routing through an ingress)")
 	flag.Float64Var(&o.RPS, "rps", 20, "requests per second")
@@ -41,6 +43,12 @@ func main() {
 
 	// Keep-alive connections, like a browser or a proxy would use.
 	client := &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: o.Concurrency, IdleConnTimeout: 30 * time.Second}}
+	if wait > 0 {
+		if err := loadgen.WaitReady(ctx, client, o, wait); err != nil {
+			fmt.Fprintln(os.Stderr, "loadgen:", err)
+			os.Exit(1)
+		}
+	}
 	s, err := loadgen.Run(ctx, client, o)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "loadgen:", err)

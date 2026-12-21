@@ -40,6 +40,7 @@ diagnostics() {
   kubectl -n "$NS" get traefikservice "$RELEASE" -o yaml 2> /dev/null | yq '.spec'
   kubectl -n "$NS" get pods,svc,jobs -o wide
   kubectl -n "$NS" get events --sort-by=.lastTimestamp | tail -40
+  kubectl -n "$NS" logs -l app.kubernetes.io/component=analysis --tail=20 --prefix
   kubectl -n "$NS" logs deploy/argo-rollouts --tail=80
 }
 on_exit() {

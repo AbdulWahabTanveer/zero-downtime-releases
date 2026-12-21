@@ -92,6 +92,24 @@ func TestStopsOnCancelAndLetsRequestsFinish(t *testing.T) {
 	}
 }
 
+func TestWaitReady(t *testing.T) {
+	var up atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if !up.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+	}))
+	defer srv.Close()
+	o := Options{URL: srv.URL}
+	if err := WaitReady(context.Background(), srv.Client(), o, 700*time.Millisecond); err == nil || !strings.Contains(err.Error(), "503") {
+		t.Fatalf("a target that never comes up must time out with its last status, got %v", err)
+	}
+	time.AfterFunc(300*time.Millisecond, func() { up.Store(true) })
+	if err := WaitReady(context.Background(), srv.Client(), o, 3*time.Second); err != nil {
+		t.Fatalf("should return once the target answers: %v", err)
+	}
+}
+
 func TestQuantiles(t *testing.T) {
 	var l latencies
 	for ms := 1; ms <= 100; ms++ {

@@ -74,6 +74,9 @@ spec:
                     command: [/loadgen]
                     args:
                       - -url=http://{{ include "beacon.previewService" . }}.{{ .Release.Namespace }}.svc/api/version
+                      # The run can start while the preview pods are still becoming Ready; judge
+                      # them once they answer. A preview that never answers fails here.
+                      - -wait=60s
                       - -rps={{ $s.rps }}
                       - -duration={{ $s.duration }}
                       - -max-error-ratio={{ $s.maxErrorRatio }}
