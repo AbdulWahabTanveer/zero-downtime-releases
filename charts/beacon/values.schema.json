@@ -62,6 +62,7 @@
     },
     "scaleDownDelaySeconds": { "type": "integer", "minimum": 0 },
     "progressDeadlineSeconds": { "type": "integer", "minimum": 60 },
+    "rollbackWindowRevisions": { "type": "integer", "minimum": 0, "maximum": 3 },
     "analysis": {
       "type": "object",
       "additionalProperties": false,

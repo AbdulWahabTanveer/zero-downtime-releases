@@ -52,6 +52,8 @@ blueGreen:
 scaleDownDelaySeconds: 30
 # A release whose pods are not Ready within this time is aborted.
 progressDeadlineSeconds: 300
+# A Git revert to one of the last N revisions is promoted at once, without steps or analysis.
+rollbackWindowRevisions: 2
 
 analysis:
   enabled: true
