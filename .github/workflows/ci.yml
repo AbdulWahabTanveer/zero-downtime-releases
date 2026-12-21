@@ -47,6 +47,14 @@ jobs:
           curl -fsSL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" | tar xz -C /usr/local/bin kubeconform
       - name: Render and validate (yq is on the runner image)
         run: scripts/validate.sh
+      - name: The CI Prometheus config is one Prometheus accepts
+        run: |
+          source ci/versions.env
+          helm template prometheus prometheus --repo https://prometheus-community.github.io/helm-charts --version "$PROMETHEUS_CHART" \
+            -n monitoring -f ci/prometheus-values.yaml \
+            | yq 'select(.kind == "ConfigMap" and .metadata.name == "prometheus-server") | .data["prometheus.yml"]' > "$RUNNER_TEMP/prometheus.yml"
+          docker run --rm -v "$RUNNER_TEMP:/cfg:ro" --entrypoint promtool quay.io/prometheus/prometheus:v3.17.0 \
+            check config --syntax-only /cfg/prometheus.yml
       - name: Dashboard is valid JSON with a stable uid
         run: jq -e '.uid == "zero-downtime-releases" and (.panels | length) > 0' dashboards/zero-downtime-releases.json
       - name: shellcheck (on the runner image)

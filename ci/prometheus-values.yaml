@@ -10,6 +10,7 @@ server:
   persistentVolume: { enabled: false }
   global:
     scrape_interval: 5s
+    scrape_timeout: 4s       # must not exceed the interval; the chart's default is 10s
     evaluation_interval: 5s
   resources:
     requests: { cpu: 50m, memory: 128Mi }

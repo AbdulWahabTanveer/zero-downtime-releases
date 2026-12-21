@@ -14,6 +14,24 @@ NS="${NS:-zero-downtime}"
 IMAGE="${IMAGE:-ghcr.io/abdulwahabtanveer/zero-downtime-releases}"
 SHA="$(git rev-parse --short HEAD 2> /dev/null || echo local)"
 
+# If an install times out, show why instead of only "not ready".
+on_exit() {
+  local rc=$?
+  if ((rc != 0)); then
+    set +e
+    kubectl get pods -A -o wide
+    kubectl get events -A --sort-by=.lastTimestamp | tail -30
+    for ns in monitoring traefik "$NS"; do
+      kubectl -n "$ns" get pods --no-headers 2> /dev/null | awk '$3 != "Running" {print $1}' | while read -r pod; do
+        echo "--- $ns/$pod"
+        kubectl -n "$ns" describe pod "$pod" | tail -25
+        kubectl -n "$ns" logs "$pod" --all-containers --tail=30
+      done
+    done
+  fi
+}
+trap on_exit EXIT
+
 if ! kind get clusters | grep -qx "$CLUSTER"; then
   kind create cluster --name "$CLUSTER" --config ci/kind.yaml --wait 120s
 fi
