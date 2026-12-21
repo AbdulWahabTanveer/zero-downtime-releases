@@ -1,0 +1,111 @@
+# Defaults are what a real cluster should run. CI (ci/values-*.yaml) shortens the timings;
+# the live demo (live/values.yaml) shrinks the footprint.
+
+image:
+  repository: ghcr.io/abdulwahabtanveer/zero-downtime-releases
+  tag: ""                  # defaults to the chart appVersion
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# What the page and every metric report. Changing any of these, or the image, starts a release.
+release:
+  version: ""              # defaults to the image tag
+  color: blue              # blue, green, purple, orange, teal or red
+
+# A deliberately bad release, for demonstrations. Leave empty to use whatever the image was built
+# with (a "faulty" image has its fault baked in). Example: { errorRate: "0.3" } or { latency: 400ms }.
+fault: {}
+
+replicas: 2
+
+# canary: shift a share of requests to the new release step by step (Traefik weighted routing).
+# blueGreen: run the new release next to the old one, test it, then switch all traffic at once.
+strategy: canary
+
+canary:
+  # Background analysis starts at step 1, once the first share of traffic is on the canary,
+  # and runs until the release is promoted or aborted.
+  steps:
+    - setWeight: 20
+    - pause: { duration: 2m }
+    - setWeight: 50
+    - pause: { duration: 2m }
+  analysisStartingStep: 1
+
+blueGreen:
+  # With analysis enabled the pre-promotion smoke test is the gate, so promotion can be automatic.
+  # Set false to also require `kubectl argo rollouts promote` after the test passes.
+  autoPromotionEnabled: true
+  previewHost: ""          # also route this host to the preview Service (optional)
+  # Pre-promotion smoke test, run as a Job against the preview Service.
+  smoke:
+    rps: 20
+    duration: 20s
+    maxErrorRatio: 0.01
+    maxP95: 300ms
+  # Post-promotion analysis: this many passing measurements on real traffic before the old
+  # version is scaled down. A failure switches traffic back.
+  postPromotionMeasurements: 4
+
+# How long the old pods stay up after traffic moves away from them (promotion or abort), so
+# in-flight requests finish and every proxy has picked up the new endpoints.
+scaleDownDelaySeconds: 30
+# A release whose pods are not Ready within this time is aborted.
+progressDeadlineSeconds: 300
+
+analysis:
+  enabled: true
+  prometheus:
+    address: http://prometheus-server.monitoring.svc
+    timeoutSeconds: 10
+  interval: 30s
+  initialDelay: 60s        # let the new pods take traffic for a full window before judging them
+  window: 2m               # rate() window; at least 4x the Prometheus scrape interval
+  failureLimit: 1          # two failed measurements abort the release
+  # Thresholds. See docs/adr/0003-analysis-metrics-and-thresholds.md.
+  maxErrorRatio: 0.01      # 5xx / all requests
+  maxP95Seconds: 0.3       # a histogram bucket boundary, so the quantile is exact
+  minRequestRate: 0.05     # req/s the new pods must receive; no traffic is not a pass
+
+resources:
+  requests: { cpu: 10m, memory: 12Mi }
+  limits: { memory: 24Mi }
+goMemLimit: 18MiB          # Go's soft limit, under the container limit, so the GC works before the OOM killer
+
+terminationGracePeriodSeconds: 30
+preStopSleepSeconds: 5     # endpoints and proxies drop the pod before it sees SIGTERM
+
+ingress:
+  enabled: true
+  host: beacon.local
+  entryPoints: [web]
+  tls: {}                  # e.g. { secretName: beacon-tls } when Traefik terminates TLS itself
+
+# Pods are spread across zones and nodes when there is more than one. ScheduleAnyway keeps a
+# one-node cluster working.
+spread:
+  enabled: true
+
+podDisruptionBudget:
+  enabled: true            # only rendered with more than one replica
+
+networkPolicy:
+  enabled: true
+  # Namespaces allowed to reach the pods: the ingress controller and Prometheus.
+  ingressNamespaceLabels: { kubernetes.io/metadata.name: traefik }
+  monitoringNamespaceLabels: { kubernetes.io/metadata.name: monitoring }
+
+metrics:
+  podAnnotations: true     # prometheus.io/scrape, for annotation-based Prometheus setups
+
+# Steady synthetic traffic through the ingress, so analysis has requests to judge when nobody is
+# visiting. Off by default; the live demo turns it on.
+trafficGenerator:
+  enabled: false
+  url: http://traefik.traefik.svc/api/version
+  rps: 1
+  image:
+    tag: ""                # defaults to the chart appVersion, not the release under test
+  resources:
+    requests: { cpu: 5m, memory: 8Mi }
+    limits: { memory: 16Mi }

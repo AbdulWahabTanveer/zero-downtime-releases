@@ -1,0 +1,36 @@
+# The demo itself. Copy into the cluster's app-of-apps folder next to argo-rollouts.yaml.
+# A merge that changes live/values.yaml (or the chart) starts a release; Argo Rollouts runs it.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: zero-downtime-releases
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "10"
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/AbdulWahabTanveer/zero-downtime-releases.git
+    targetRevision: main
+    path: charts/beacon
+    helm:
+      releaseName: beacon
+      valueFiles: [../../live/values.yaml]
+  destination: { server: https://kubernetes.default.svc, namespace: zero-downtime }
+  # Argo Rollouts changes two things at runtime: the TraefikService weights at every step, and
+  # the pod-template-hash it adds to each Service selector. Ignoring them keeps the app Synced
+  # during a release, and RespectIgnoreDifferences makes a sync keep the live values instead
+  # of resetting them to Git, which would move traffic in the middle of a canary.
+  ignoreDifferences:
+    - group: traefik.io
+      kind: TraefikService
+      jqPathExpressions: ['.spec.weighted.services[].weight']
+    - group: ""
+      kind: Service
+      jqPathExpressions: ['.spec.selector["rollouts-pod-template-hash"]']
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=true, RespectIgnoreDifferences=true]
+    retry: { limit: 5, backoff: { duration: 10s, factor: 2, maxDuration: 3m } }
+  revisionHistoryLimit: 10

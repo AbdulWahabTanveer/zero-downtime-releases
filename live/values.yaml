@@ -1,0 +1,42 @@
+# The live demo at https://releases.demos.bitsaway.com, on a single-node k3s server shared with
+# other services. Argo CD applies this on top of charts/beacon/values.yaml.
+#
+# To release: change image.tag (and release.color, so the change is visible) and merge.
+# To demonstrate a bad release: set image.tag to a "-faulty" tag, or set fault.errorRate, and
+# watch the analysis abort it. Then revert the commit.
+
+image:
+  tag: "1.0.0"
+
+release:
+  color: blue
+
+replicas: 2
+
+ingress:
+  host: releases.demos.bitsaway.com   # TLS ends at the host's nginx; Traefik serves plain HTTP
+
+# Long enough to watch on the page and in Grafana.
+canary:
+  steps:
+    - setWeight: 20
+    - pause: { duration: 3m }
+    - setWeight: 50
+    - pause: { duration: 3m }
+
+analysis:
+  prometheus:
+    address: http://prometheus-server.monitoring.svc
+  interval: 30s
+  initialDelay: 60s
+  window: 2m                # Prometheus scrapes every 30s here
+  # The traffic generator sends 1 req/s, so 20% on the canary is 0.2 req/s; visitors add more.
+  minRequestRate: 0.05
+
+# One node: spreading has nothing to spread across.
+spread:
+  enabled: false
+
+trafficGenerator:
+  enabled: true
+  rps: 1

@@ -1,0 +1,19 @@
+{{- $c := dict "root" . "component" "app" -}}
+{{- $names := list (include "beacon.stableService" .) (include "beacon.canaryService" .) -}}
+{{- if eq .Values.strategy "blueGreen" }}{{ $names = list (include "beacon.activeService" .) (include "beacon.previewService" .) }}{{ end -}}
+# Two Services with the same selector. Argo Rollouts adds rollouts-pod-template-hash to each
+# selector at runtime, pointing one at the stable (or active) ReplicaSet and the other at the
+# new one. Argo CD ignores that key (see live/argocd-apps/zero-downtime-releases.yaml).
+{{- range $i, $name := $names }}
+{{- if $i }}
+---
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "beacon.labels" $ | nindent 4 }}
+spec:
+  selector: {{- include "beacon.selector" $c | nindent 4 }}
+  ports: [{ name: http, port: 80, targetPort: http }]
+{{- end }}

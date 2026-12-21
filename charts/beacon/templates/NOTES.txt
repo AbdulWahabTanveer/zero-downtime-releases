@@ -1,0 +1,6 @@
+beacon {{ include "beacon.version" . }} ({{ .Values.strategy }}) in {{ .Release.Namespace }}.
+
+Watch the release:
+  kubectl argo rollouts get rollout {{ include "beacon.fullname" . }} -n {{ .Release.Namespace }} --watch
+
+Promote, abort, retry: docs/runbooks/ in https://github.com/AbdulWahabTanveer/zero-downtime-releases

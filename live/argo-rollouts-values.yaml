@@ -1,0 +1,48 @@
+# Argo Rollouts on the live demo's shared k3s server, and on the CI kind cluster.
+#
+# Namespaced: the controller runs in the demo's namespace and only watches that namespace. On a
+# server shared with other services it caches a handful of objects instead of every ReplicaSet
+# and Service on the box, and it needs a Role, not cluster-wide write access.
+clusterInstall: false
+installCRDs: true
+# CRDs stay when the Application is deleted, so removing the controller never deletes Rollouts
+# (and their pods) as a side effect. Uninstall steps are in live/README.md.
+keepCRDs: true
+crdAnnotations:
+  argocd.argoproj.io/sync-options: Delete=false
+
+controller:
+  replicas: 1               # one node; leader election is off with one replica
+  logging:
+    format: json
+  podAnnotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "8090"
+    prometheus.io/path: /metrics
+  extraEnv:
+    - name: GOMEMLIMIT
+      value: 80MiB
+  resources:
+    requests: { cpu: 10m, memory: 48Mi }
+    limits: { memory: 96Mi }
+
+# Only the traffic router this demo uses gets RBAC.
+providerRBAC:
+  enabled: true
+  providers:
+    istio: false
+    smi: false
+    ambassador: false
+    awsLoadBalancerController: false
+    awsAppMesh: false
+    traefik: true
+    apisix: false
+    contour: false
+    glooPlatform: false
+    gatewayAPI: false
+
+# Not exposed. It has no authentication, and its read-only mode still shows promote and abort
+# buttons that fail. Argo CD (public, read-only) already shows the Rollout, its ReplicaSets and
+# AnalysisRuns, and Grafana shows the traffic split. Locally: `kubectl argo rollouts dashboard`.
+dashboard:
+  enabled: false

@@ -1,0 +1,86 @@
+{{- if .Values.analysis.enabled }}
+{{- $a := .Values.analysis -}}
+{{- $w := $a.window -}}
+{{- $pods := include "beacon.podsOf" . -}}
+# The release gate. Each measurement asks Prometheus about the new pods only (by their
+# ReplicaSet hash), so a healthy stable version cannot hide a bad canary.
+#
+# No data is not a pass: `request-rate` fails when the new pods get too little traffic to judge,
+# so the error and latency checks can treat an empty or NaN result as "nothing bad seen".
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: {{ include "beacon.fullname" . }}-slo
+  labels: {{- include "beacon.labels" . | nindent 4 }}
+spec:
+  args:
+    - name: pod-hash
+  metrics:
+    {{- range $m := list
+          (dict "name" "request-rate"
+                "success" (printf "len(result) > 0 && result[0] >= %v" $a.minRequestRate)
+                "query" (printf "sum(rate(http_requests_total{%s}[%s]))" $pods $w))
+          (dict "name" "error-ratio"
+                "success" (printf "len(result) == 0 || isNaN(result[0]) || result[0] <= %v" $a.maxErrorRatio)
+                "query" (printf "sum(rate(http_requests_total{%s, code=~\"5..\"}[%s]))\n  /\nsum(rate(http_requests_total{%s}[%s]))" $pods $w $pods $w))
+          (dict "name" "latency-p95"
+                "success" (printf "len(result) == 0 || isNaN(result[0]) || result[0] <= %v" $a.maxP95Seconds)
+                "query" (printf "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{%s}[%s])))" $pods $w)) }}
+    - name: {{ $m.name }}
+      initialDelay: {{ $a.initialDelay }}
+      interval: {{ $a.interval }}
+      {{- if eq $.Values.strategy "blueGreen" }}
+      count: {{ $.Values.blueGreen.postPromotionMeasurements }}
+      {{- end }}
+      failureLimit: {{ $a.failureLimit }}
+      successCondition: {{ $m.success | quote }}
+      provider:
+        prometheus:
+          address: {{ $a.prometheus.address }}
+          timeout: {{ $a.prometheus.timeoutSeconds }}
+          query: |
+            {{- $m.query | nindent 12 }}
+    {{- end }}
+{{- if eq .Values.strategy "blueGreen" }}
+{{- $s := .Values.blueGreen.smoke }}
+---
+# Blue-green pre-promotion gate: steady requests to the preview Service, which no user can reach
+# yet. The Job fails, and the release is aborted, if errors or p95 latency are over the limit.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: {{ include "beacon.fullname" . }}-smoke
+  labels: {{- include "beacon.labels" . | nindent 4 }}
+spec:
+  metrics:
+    - name: preview-smoke
+      provider:
+        job:
+          metadata:
+            labels: {{- include "beacon.selector" (dict "root" . "component" "analysis") | nindent 14 }}
+          spec:
+            backoffLimit: 0
+            activeDeadlineSeconds: 180
+            template:
+              metadata:
+                labels: {{- include "beacon.selector" (dict "root" . "component" "analysis") | nindent 18 }}
+              spec:
+                restartPolicy: Never
+                automountServiceAccountToken: false
+                securityContext: {{- include "beacon.podSecurityContext" . | nindent 18 }}
+                containers:
+                  - name: smoke
+                    image: {{ include "beacon.image" . | quote }}
+                    command: [/loadgen]
+                    args:
+                      - -url=http://{{ include "beacon.previewService" . }}.{{ .Release.Namespace }}.svc/api/version
+                      - -rps={{ $s.rps }}
+                      - -duration={{ $s.duration }}
+                      - -max-error-ratio={{ $s.maxErrorRatio }}
+                      - -max-p95={{ $s.maxP95 }}
+                    resources:
+                      requests: { cpu: 10m, memory: 8Mi }
+                      limits: { memory: 24Mi }
+                    securityContext: {{- include "beacon.securityContext" . | nindent 22 }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,59 @@
+{{- if .Values.ingress.enabled }}
+{{- if eq .Values.strategy "canary" }}
+# The weighted split. Argo Rollouts sets the two weights at every step; they are left out here
+# on purpose, so Git never disagrees with the controller about them.
+apiVersion: traefik.io/v1alpha1
+kind: TraefikService
+metadata:
+  name: {{ include "beacon.fullname" . }}
+  labels: {{- include "beacon.labels" . | nindent 4 }}
+spec:
+  weighted:
+    services:
+      - name: {{ include "beacon.stableService" . }}
+        port: 80
+      - name: {{ include "beacon.canaryService" . }}
+        port: 80
+---
+{{- end }}
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: {{ include "beacon.fullname" . }}
+  labels: {{- include "beacon.labels" . | nindent 4 }}
+spec:
+  entryPoints: {{- toYaml .Values.ingress.entryPoints | nindent 4 }}
+  routes:
+    - kind: Rule
+      match: Host(`{{ .Values.ingress.host }}`)
+      services:
+        {{- if eq .Values.strategy "canary" }}
+        - name: {{ include "beacon.fullname" . }}
+          kind: TraefikService
+        {{- else }}
+        - name: {{ include "beacon.activeService" . }}
+          port: 80
+        {{- end }}
+  {{- with .Values.ingress.tls }}
+  tls: {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- if and (eq .Values.strategy "blueGreen") .Values.blueGreen.previewHost }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: {{ include "beacon.fullname" . }}-preview
+  labels: {{- include "beacon.labels" . | nindent 4 }}
+spec:
+  entryPoints: {{- toYaml .Values.ingress.entryPoints | nindent 4 }}
+  routes:
+    - kind: Rule
+      match: Host(`{{ .Values.blueGreen.previewHost }}`)
+      services:
+        - name: {{ include "beacon.previewService" . }}
+          port: 80
+  {{- with .Values.ingress.tls }}
+  tls: {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}
+{{- end }}

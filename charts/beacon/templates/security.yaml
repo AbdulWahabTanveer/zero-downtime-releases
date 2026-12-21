@@ -1,0 +1,54 @@
+{{- $app := dict "root" . "component" "app" -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "beacon.fullname" . }}
+  labels: {{- include "beacon.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+{{- if and .Values.podDisruptionBudget.enabled (gt (int .Values.replicas) 1) }}
+---
+# Covers stable and canary pods together: a node drain mid-release still leaves one serving.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "beacon.fullname" . }}
+  labels: {{- include "beacon.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: {{- include "beacon.selector" $app | nindent 6 }}
+{{- end }}
+{{- if .Values.networkPolicy.enabled }}
+---
+# Nothing reaches these pods unless a rule below allows it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "beacon.fullname" . }}-default-deny
+  labels: {{- include "beacon.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/instance: {{ .Release.Name }} }
+  policyTypes: [Ingress]
+---
+# The app takes requests from the ingress controller, scrapes from Prometheus, and the
+# blue-green smoke test (which talks to the preview Service directly).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "beacon.fullname" . }}-app
+  labels: {{- include "beacon.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "beacon.selector" $app | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {{- toYaml .Values.networkPolicy.ingressNamespaceLabels | nindent 14 }}
+        - namespaceSelector:
+            matchLabels: {{- toYaml .Values.networkPolicy.monitoringNamespaceLabels | nindent 14 }}
+        - podSelector:
+            matchLabels: {{- include "beacon.selector" (dict "root" . "component" "analysis") | nindent 14 }}
+      ports: [{ port: 8080 }]
+{{- end }}

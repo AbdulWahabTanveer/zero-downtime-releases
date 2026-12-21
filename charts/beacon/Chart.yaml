@@ -1,0 +1,15 @@
+apiVersion: v2
+name: beacon
+description: A small HTTP service released with Argo Rollouts (canary with Traefik weighted routing, or blue-green), gated by Prometheus analysis.
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+# preStop uses the sleep action, so the image needs no shell.
+kubeVersion: ">=1.30.0-0"
+home: https://github.com/AbdulWahabTanveer/zero-downtime-releases
+sources:
+  - https://github.com/AbdulWahabTanveer/zero-downtime-releases
+maintainers:
+  - name: Abdul Wahab Tanveer
+    url: https://github.com/AbdulWahabTanveer
+keywords: [argo-rollouts, canary, blue-green, progressive-delivery, traefik, prometheus]

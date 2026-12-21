@@ -1,0 +1,14 @@
+# Values to add to the Grafana chart's values on the live cluster (platform/live/grafana.yaml in
+# eks-gitops-platform), to provision dashboards/zero-downtime-releases.json from Git.
+#
+# It goes under the existing `default` dashboard provider. Do not add a second entry to
+# dashboardProviders in a separate value file: Helm replaces lists when it merges value files,
+# so the existing provider would disappear.
+#
+# Option A, below: Grafana's init container downloads the file from this repo at startup.
+# Option B: paste the JSON under `json: |` instead of `url:`, as the course-platform dashboard is,
+# if the cluster should not fetch from GitHub at startup.
+dashboards:
+  default:
+    zero-downtime-releases:
+      url: https://raw.githubusercontent.com/AbdulWahabTanveer/zero-downtime-releases/main/dashboards/zero-downtime-releases.json

@@ -1,0 +1,136 @@
+{{- $c := dict "root" . "component" "app" -}}
+{{- if not (has .Values.strategy (list "canary" "blueGreen")) }}{{ fail "strategy must be canary or blueGreen" }}{{ end -}}
+# A Rollout is a Deployment with a release strategy. The pod template below is an ordinary pod
+# spec; only `strategy` differs.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: {{ include "beacon.fullname" . }}
+  labels: {{- include "beacon.labels" . | nindent 4 }}
+    app.kubernetes.io/component: app
+spec:
+  replicas: {{ .Values.replicas }}
+  revisionHistoryLimit: 3
+  # A release whose pods never become Ready is aborted instead of waiting forever.
+  progressDeadlineSeconds: {{ .Values.progressDeadlineSeconds }}
+  progressDeadlineAbort: true
+  selector:
+    matchLabels: {{- include "beacon.selector" $c | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "beacon.selector" $c | nindent 8 }}
+        app.kubernetes.io/version: {{ include "beacon.version" . | quote }}
+      {{- if .Values.metrics.podAnnotations }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: /metrics
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "beacon.fullname" . }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      securityContext: {{- include "beacon.podSecurityContext" . | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.spread.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: {{- include "beacon.selector" $c | nindent 14 }}
+          # Spread each ReplicaSet on its own: the canary and the stable pods are counted separately.
+          matchLabelKeys: [rollouts-pod-template-hash]
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: {{- include "beacon.selector" $c | nindent 14 }}
+          matchLabelKeys: [rollouts-pod-template-hash]
+      {{- end }}
+      containers:
+        - name: beacon
+          image: {{ include "beacon.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports: [{ name: http, containerPort: 8080 }]
+          env:
+            - name: APP_VERSION
+              value: {{ include "beacon.version" . | quote }}
+            - name: APP_COLOR
+              value: {{ .Values.release.color | quote }}
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            - name: GOMEMLIMIT
+              value: {{ .Values.goMemLimit | quote }}
+            # In-flight requests get what is left of the grace period after the preStop wait.
+            - name: SHUTDOWN_TIMEOUT
+              value: {{ printf "%ds" (sub (int .Values.terminationGracePeriodSeconds) (add (int .Values.preStopSleepSeconds) 5)) | quote }}
+            {{- with .Values.fault.errorRate }}
+            - name: FAULT_ERROR_RATE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.fault.latency }}
+            - name: FAULT_LATENCY
+              value: {{ . | quote }}
+            {{- end }}
+          # No startup probe: the binary is ready in milliseconds.
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 2
+            failureThreshold: 2
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          lifecycle:
+            preStop:
+              sleep: { seconds: {{ .Values.preStopSleepSeconds }} }
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          securityContext: {{- include "beacon.securityContext" . | nindent 12 }}
+  strategy:
+  {{- if eq .Values.strategy "canary" }}
+    canary:
+      stableService: {{ include "beacon.stableService" . }}
+      canaryService: {{ include "beacon.canaryService" . }}
+      # Traefik splits requests by weight, so 20% means 20% of requests, whatever the pod count.
+      trafficRouting:
+        traefik:
+          weightedTraefikServiceName: {{ include "beacon.fullname" . }}
+      scaleDownDelaySeconds: {{ .Values.scaleDownDelaySeconds }}
+      abortScaleDownDelaySeconds: {{ .Values.scaleDownDelaySeconds }}
+      {{- if .Values.analysis.enabled }}
+      analysis:
+        templates: [{ templateName: {{ include "beacon.fullname" . }}-slo }]
+        startingStep: {{ .Values.canary.analysisStartingStep }}
+        args:
+          - name: pod-hash
+            valueFrom: { podTemplateHashValue: Latest }
+      {{- end }}
+      steps: {{- toYaml .Values.canary.steps | nindent 8 }}
+  {{- else }}
+    blueGreen:
+      activeService: {{ include "beacon.activeService" . }}
+      previewService: {{ include "beacon.previewService" . }}
+      autoPromotionEnabled: {{ .Values.blueGreen.autoPromotionEnabled }}
+      abortScaleDownDelaySeconds: {{ .Values.scaleDownDelaySeconds }}
+      {{- if not .Values.analysis.enabled }}
+      scaleDownDelaySeconds: {{ .Values.scaleDownDelaySeconds }}
+      {{- else }}
+      # No scaleDownDelaySeconds here: with it set, the controller cancels post-promotion analysis
+      # when the delay ends. Without it, the old pods stay until the analysis has passed.
+      {{- end }}
+      {{- if .Values.analysis.enabled }}
+      # Before any user sees the new version: a smoke test against the preview Service.
+      prePromotionAnalysis:
+        templates: [{ templateName: {{ include "beacon.fullname" . }}-smoke }]
+      # After the switch: the same SLO checks as the canary, on real traffic. A failure switches
+      # the active Service back; the old pods are still running until this passes.
+      postPromotionAnalysis:
+        templates: [{ templateName: {{ include "beacon.fullname" . }}-slo }]
+        args:
+          - name: pod-hash
+            valueFrom: { podTemplateHashValue: Latest }
+      {{- end }}
+  {{- end }}

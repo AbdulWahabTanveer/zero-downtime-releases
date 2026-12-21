@@ -1,0 +1,37 @@
+{{- if .Values.trafficGenerator.enabled }}
+{{- $t := .Values.trafficGenerator -}}
+{{- $c := dict "root" . "component" "traffic" -}}
+# A synthetic client that goes through the ingress like a visitor would, so every release has
+# traffic to be judged on. Its image is pinned to the chart version, not to the release being
+# tested, so it does not restart in the middle of a release.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "beacon.fullname" . }}-traffic
+  labels: {{- include "beacon.labels" . | nindent 4 }}
+    app.kubernetes.io/component: traffic
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels: {{- include "beacon.selector" $c | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "beacon.selector" $c | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "beacon.fullname" . }}
+      automountServiceAccountToken: false
+      securityContext: {{- include "beacon.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: loadgen
+          image: "{{ .Values.image.repository }}:{{ $t.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [/loadgen]
+          args:
+            - -url={{ $t.url }}
+            - -host={{ .Values.ingress.host }}
+            - -rps={{ $t.rps }}
+            - -report-every=10m
+          resources: {{- toYaml $t.resources | nindent 12 }}
+          securityContext: {{- include "beacon.securityContext" . | nindent 12 }}
+{{- end }}
