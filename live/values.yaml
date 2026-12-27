@@ -2,10 +2,10 @@
 # release there. See docs/runbooks/release.md.
 
 image:
-  tag: "1.0.0"
+  tag: "1.0.1"
 
 release:
-  color: blue
+  color: green
 
 replicas: 2
 
