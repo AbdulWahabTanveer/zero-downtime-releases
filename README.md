@@ -2,7 +2,7 @@
 
 What happens when a release starts fine, passes its health checks and then fails 30% of requests? A normal Kubernetes rollout sends it to everyone. This one sends it 20% of the traffic, asks Prometheus how it's doing, and takes the traffic away again without anyone touching it.
 
-It uses Argo Rollouts, with Traefik splitting the traffic. The thing being released is `beacon`, a small Go service that tells you which version answered.
+It uses Argo Rollouts, with Traefik splitting the traffic. The thing being released is `beacon`, a small Go service that tells you which version answered. This is a reference implementation I built on my own, not client work.
 
 [![ci](https://github.com/AbdulWahabTanveer/zero-downtime-releases/actions/workflows/ci.yml/badge.svg)](https://github.com/AbdulWahabTanveer/zero-downtime-releases/actions/workflows/ci.yml)
 
