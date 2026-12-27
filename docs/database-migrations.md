@@ -1,45 +1,28 @@
-# Database-safe releases: expand and contract
+# Database changes during a release
 
-A canary runs the old and the new version side by side for minutes. Blue-green runs them side by side until the switch, and keeps the old one ready to switch back. A rollback runs the old version against whatever schema the new one left behind. So the rule is simple to state:
+During a canary, two versions of the app use the same database. After a rollback, the old version runs on whatever the new one left behind. So the schema has to work for the current version, the next one and the one you might go back to.
 
-> **At every moment, the schema must work for every version that can be running: the current one, the one being released, and the one you might roll back to.**
+A rename breaks that if you do it in one step. Spread over three releases, it doesn't. This is `accounts.name` becoming `full_name`, with the SQL in [`examples/expand-contract`](../examples/expand-contract):
 
-A migration that renames, drops, or tightens something in the same release as the code that needs it breaks that rule. The fix is to split the change over releases: first *expand* the schema so both versions work, move the data and the code, and only *contract* once nothing uses the old shape.
-
-## Worked example: renaming a column
-
-`accounts.name` becomes `accounts.full_name`. The files are in [`examples/expand-contract`](../examples/expand-contract), and CI runs [`check.sh`](../examples/expand-contract/check.sh) against Postgres 17 to prove the table below: after each migration it runs what each app version does (one write, one read) and checks which ones still work.
-
-| Release | Migration (when) | Code | v1 | v2 | v3 |
+| Release | Migration | App | v1 | v2 | v3 |
 |---|---|---|:-:|:-:|:-:|
-| 0 | [`000_initial`](../examples/expand-contract/migrations/000_initial.sql) | v1 reads and writes `name` | ok | - | - |
-| 1 | [`001_expand`](../examples/expand-contract/migrations/001_expand.sql), before the rollout: add nullable `full_name`, drop NOT NULL on `name` | v2 writes both, reads `coalesce(full_name, name)` | ok | ok | - |
-| 1 | [`002_backfill`](../examples/expand-contract/migrations/002_backfill.sql), after v2 is fully promoted: copy `name` into `full_name` in batches | | ok | ok | ok |
-| 2 | [`003_enforce`](../examples/expand-contract/migrations/003_enforce.sql), before the rollout: `full_name` NOT NULL | v3 uses only `full_name` | - | ok | ok |
-| 3 | [`004_contract`](../examples/expand-contract/migrations/004_contract.sql), once rolling back to v2 is off the table: drop `name` | | - | - | ok |
+| | `000_initial` | v1 uses `name` | ok | | |
+| 1, before | `001_expand`: add `full_name`, allow `name` to be empty | v2 writes both | ok | ok | |
+| 1, after | `002_backfill`: copy the old rows | | ok | ok | ok |
+| 2, before | `003_enforce`: `full_name` is required | v3 uses `full_name` | | ok | ok |
+| 3 | `004_contract`: drop `name` | | | | ok |
 
-Read it by release. During release 1, v1 and v2 run together and both work on `001`. During release 2, v2 and v3 run together and both work on `003`; if v3 is aborted, v2 still works. Only release 3 removes anything, and by then v3 is the only version running and the only rollback target.
+CI runs [`check.sh`](../examples/expand-contract/check.sh) against Postgres 17. After each migration it does a write and a read as every version, and compares the result with this table.
 
-Why the backfill waits for v2 to be fully promoted: until the last v1 pod is gone, v1 keeps writing rows with no `full_name`. Run it earlier and you need a second pass.
+The backfill waits until v2 has fully replaced v1. Before that, v1 is still adding rows without a `full_name`.
 
-## Rules that keep each step online (Postgres)
+## In Postgres
 
-- **Set `lock_timeout`** (a few seconds) in every DDL migration. An `ALTER TABLE` that waits behind a long transaction holds its place in the lock queue, and every query on that table queues behind it. Failing fast and retrying is better than an outage.
-- **Add columns nullable, without a volatile default.** That is a catalog change. `ADD COLUMN ... DEFAULT now()` or a NOT NULL column with a volatile default rewrites the table.
-- **Add constraints `NOT VALID`, then `VALIDATE CONSTRAINT`.** The first step takes a brief lock and checks only new rows; validation scans without blocking writes. With a validated `CHECK (col IS NOT NULL)`, `SET NOT NULL` skips its own scan (Postgres 12+). Foreign keys work the same way.
-- **`CREATE INDEX CONCURRENTLY`** (and `DROP INDEX CONCURRENTLY`), outside a transaction. A plain `CREATE INDEX` blocks writes for the whole build.
-- **Backfill in batches**, each in its own transaction, with `FOR UPDATE SKIP LOCKED` so it never waits on rows the app is writing.
-- **Renames are three releases**, as above. So are type changes that are not binary-compatible: add a new column, dual-write, backfill, switch reads, drop.
-- **Enum values**: adding one is safe; removing or renaming one is a contract step.
+- Set `lock_timeout`. An `ALTER TABLE` waiting for a long query makes every later query on that table wait behind it.
+- Add constraints as `NOT VALID` and validate them in a second step. Validation doesn't block writes.
+- Use `CREATE INDEX CONCURRENTLY`.
+- Backfill in small batches, each in its own transaction.
 
-## Where migrations run
+Run the "before" migrations from a hook that finishes before new pods start (`PreSync` in Argo CD), not when the app boots. Several pods would run them at once, and a slow one would fail its readiness check.
 
-- **Expand** migrations run *before* the new pods start: an Argo CD `PreSync` hook Job (or a Helm `pre-upgrade` hook), so a failed migration stops the sync while the current version keeps serving. Never on application startup: with several replicas starting at once, they race, and a slow migration fails readiness probes.
-- **Backfills** run *after* the release is promoted: a `PostSync` hook Job, or a separate release.
-- **Contract** migrations are their own release, at least one release after the code stopped using the old shape, and after the window in which you might roll back has passed.
-
-The [`eks-gitops-platform`](https://github.com/AbdulWahabTanveer/eks-gitops-platform) reference project runs its migrations as a sync-wave Job before the API, in this way.
-
-## Rolling back
-
-Because every phase works for the previous version, rolling back the code is always safe and never needs a down-migration. Down-migrations that drop what an expand added are rarely worth writing: the extra nullable column is harmless, and dropping it is just the contract step of a release you no longer want.
+`beacon` has no database, so this example isn't part of the release test. [eks-gitops-platform](https://github.com/AbdulWahabTanveer/eks-gitops-platform) has a migration job that runs before the app.
