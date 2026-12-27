@@ -1,9 +1,7 @@
 {{- if .Values.trafficGenerator.enabled }}
 {{- $t := .Values.trafficGenerator -}}
 {{- $c := dict "root" . "component" "traffic" -}}
-# A synthetic client that goes through the ingress like a visitor would, so every release has
-# traffic to be judged on. Its image is pinned to the chart version, not to the release being
-# tested, so it does not restart in the middle of a release.
+# The image follows the chart version and not the release, so it doesn't restart mid-release.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

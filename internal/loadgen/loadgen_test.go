@@ -10,8 +10,7 @@ import (
 	"time"
 )
 
-// A backend where every fourth request fails, half the answers come from each of two releases,
-// and the Host header is checked.
+// Every fourth request fails, and two releases take turns answering.
 func backend(t *testing.T) *httptest.Server {
 	t.Helper()
 	var n atomic.Int64

@@ -7,7 +7,6 @@ metadata:
 automountServiceAccountToken: false
 {{- if and .Values.podDisruptionBudget.enabled (gt (int .Values.replicas) 1) }}
 ---
-# Covers stable and canary pods together: a node drain mid-release still leaves one serving.
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
@@ -20,7 +19,6 @@ spec:
 {{- end }}
 {{- if .Values.networkPolicy.enabled }}
 ---
-# Nothing reaches these pods unless a rule below allows it.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -31,8 +29,7 @@ spec:
     matchLabels: { app.kubernetes.io/instance: {{ .Release.Name }} }
   policyTypes: [Ingress]
 ---
-# The app takes requests from the ingress controller, scrapes from Prometheus, and the
-# blue-green smoke test (which talks to the preview Service directly).
+# The analysis rule is for the blue-green smoke test, which goes straight to the preview Service.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

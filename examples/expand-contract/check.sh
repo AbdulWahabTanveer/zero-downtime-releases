@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
-# Applies the migrations one phase at a time and, after each, runs what every app version does
-# (app/v*.sql: one write, one read) in a transaction that is rolled back. A version "works" in a
-# phase when its write succeeds and its read finds no blank names. The result must match the
-# table in docs/database-migrations.md: during a canary two versions run at once, and a
-# rollback runs the old version against the new schema, so both have to work.
-# Needs psql and DATABASE_URL pointing at an empty, throwaway database.
+# After each migration, does one write and one read as every app version and compares the result
+# with the table in docs/database-migrations.md. A version works if the write succeeds and the
+# read finds no blank names. Drops the accounts table, so DATABASE_URL must be a throwaway database.
 set -euo pipefail
 cd "$(dirname "$0")"
 : "${DATABASE_URL:?set DATABASE_URL to a throwaway Postgres database}"

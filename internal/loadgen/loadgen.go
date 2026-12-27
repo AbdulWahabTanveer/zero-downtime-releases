@@ -1,6 +1,5 @@
-// Package loadgen sends a steady stream of GET requests and counts what came back, by status
-// and by the release that answered (the X-Beacon-Version header). It is the client side of
-// the end-to-end test, the blue-green smoke check, and the synthetic traffic on the live demo.
+// Package loadgen sends steady GET requests and counts the answers by status and by the release
+// that sent them (the X-Beacon-Version header).
 package loadgen
 
 import (
@@ -8,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"strconv"
 	"sync"
@@ -17,7 +17,7 @@ import (
 // Options controls one run. Zero Duration and zero Requests mean "until ctx is cancelled".
 type Options struct {
 	URL         string
-	Host        string // sent as the Host header, to reach a virtual host through an ingress
+	Host        string // Host header, if it differs from the URL
 	RPS         float64
 	Duration    time.Duration
 	Requests    int64
@@ -48,7 +48,6 @@ type Summary struct {
 	LastFailureAfterS  *float64         `json:"last_failure_after_s,omitempty"`
 }
 
-// Check applies the thresholds in o to s.
 func (s Summary) Check(o Options) error {
 	var errs []error
 	if s.Requests == 0 {
@@ -63,8 +62,7 @@ func (s Summary) Check(o Options) error {
 	return errors.Join(errs...)
 }
 
-// latencies is a fixed-size millisecond histogram, so a run that lasts for weeks (the live
-// demo's traffic generator) uses the same memory as one that lasts for seconds.
+// latencies has a fixed size because the live traffic generator runs for weeks.
 type latencies [10001]int64 // 0..9999ms, last slot is 10s and over
 
 func (l *latencies) add(d time.Duration) {
@@ -135,9 +133,9 @@ func (r *recorder) snapshot() Summary {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	s := r.s
-	s.Statuses = clone(r.s.Statuses)
-	s.Versions = clone(r.s.Versions)
-	s.FailuresByVersion = clone(r.s.FailuresByVersion)
+	s.Statuses = maps.Clone(r.s.Statuses)
+	s.Versions = maps.Clone(r.s.Versions)
+	s.FailuresByVersion = maps.Clone(r.s.FailuresByVersion)
 	s.Seconds = time.Since(r.start).Seconds()
 	if s.Requests > 0 {
 		s.ErrorRatio = float64(s.Failed) / float64(s.Requests)
@@ -148,16 +146,7 @@ func (r *recorder) snapshot() Summary {
 	return s
 }
 
-func clone(m map[string]int64) map[string]int64 {
-	c := make(map[string]int64, len(m))
-	for k, v := range m {
-		c[k] = v
-	}
-	return c
-}
-
-// WaitReady polls o.URL until it answers 2xx, for at most timeout. A smoke test calls it first,
-// so it judges a target that is up rather than the seconds before its endpoints exist.
+// WaitReady polls o.URL until it answers 2xx, for at most timeout.
 func WaitReady(ctx context.Context, client *http.Client, o Options, timeout time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -191,8 +180,7 @@ func WaitReady(ctx context.Context, client *http.Client, o Options, timeout time
 	}
 }
 
-// Run sends requests at o.RPS until o.Duration passes, o.Requests have been sent or ctx is
-// cancelled, waits for the requests in flight, and returns the totals.
+// Run stops at o.Duration, at o.Requests or when ctx is cancelled, and waits for open requests.
 func Run(ctx context.Context, client *http.Client, o Options) (Summary, error) {
 	if o.RPS <= 0 {
 		return Summary{}, errors.New("rps must be above 0")
@@ -254,8 +242,7 @@ loop:
 	return rec.snapshot(), nil
 }
 
-// one sends a single request. It does not use the run's context: a request that has started
-// is allowed to finish, so stopping the generator never shows up as a failed request.
+// one doesn't use the run's context, so stopping the generator never counts as a failed request.
 func one(client *http.Client, o Options, rec *recorder) {
 	ctx, cancel := context.WithTimeout(context.Background(), o.Timeout)
 	defer cancel()

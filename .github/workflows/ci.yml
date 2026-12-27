@@ -1,9 +1,5 @@
 name: ci
 
-# Every pull request and push: Go tests, the chart rendered and schema-checked for every values
-# combination, image and misconfiguration scans, the expand/contract migration example against
-# real Postgres, and the release itself on kind: a good release with zero failed requests and a
-# faulty one that analysis must abort, for both canary and blue-green.
 on:
   pull_request:
   push:
@@ -45,7 +41,7 @@ jobs:
       - name: Install kubeconform
         run: |
           curl -fsSL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" | tar xz -C /usr/local/bin kubeconform
-      - name: Render and validate (yq is on the runner image)
+      - name: Render and validate
         run: scripts/validate.sh
       - name: The CI Prometheus config is one Prometheus accepts
         run: |
@@ -57,7 +53,7 @@ jobs:
             check config --syntax-only /cfg/prometheus.yml
       - name: Dashboard is valid JSON with a stable uid
         run: jq -e '.uid == "zero-downtime-releases" and (.panels | length) > 0' dashboards/zero-downtime-releases.json
-      - name: shellcheck (on the runner image)
+      - name: shellcheck
         run: shellcheck -x scripts/*.sh examples/expand-contract/check.sh
 
   image:

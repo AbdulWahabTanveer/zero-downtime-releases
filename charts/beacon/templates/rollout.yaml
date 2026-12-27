@@ -1,7 +1,5 @@
 {{- $c := dict "root" . "component" "app" -}}
 {{- if not (has .Values.strategy (list "canary" "blueGreen")) }}{{ fail "strategy must be canary or blueGreen" }}{{ end -}}
-# A Rollout is a Deployment with a release strategy. The pod template below is an ordinary pod
-# spec; only `strategy` differs.
 apiVersion: argoproj.io/v1alpha1
 kind: Rollout
 metadata:
@@ -11,11 +9,8 @@ metadata:
 spec:
   replicas: {{ .Values.replicas }}
   revisionHistoryLimit: 3
-  # Going back to one of the last N revisions (a Git revert) skips the steps and the analysis:
-  # that version has already been judged, and the point of a rollback is speed.
   rollbackWindow:
     revisions: {{ .Values.rollbackWindowRevisions }}
-  # A release whose pods never become Ready is aborted instead of waiting forever.
   progressDeadlineSeconds: {{ .Values.progressDeadlineSeconds }}
   progressDeadlineAbort: true
   selector:
@@ -45,7 +40,6 @@ spec:
           whenUnsatisfiable: ScheduleAnyway
           labelSelector:
             matchLabels: {{- include "beacon.selector" $c | nindent 14 }}
-          # Spread each ReplicaSet on its own: the canary and the stable pods are counted separately.
           matchLabelKeys: [rollouts-pod-template-hash]
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
@@ -68,7 +62,7 @@ spec:
               valueFrom: { fieldRef: { fieldPath: metadata.name } }
             - name: GOMEMLIMIT
               value: {{ .Values.goMemLimit | quote }}
-            # In-flight requests get what is left of the grace period after the preStop wait.
+            # What's left of the grace period after the preStop wait, minus a margin.
             - name: SHUTDOWN_TIMEOUT
               value: {{ printf "%ds" (sub (int .Values.terminationGracePeriodSeconds) (add (int .Values.preStopSleepSeconds) 5)) | quote }}
             {{- with .Values.fault.errorRate }}
@@ -79,7 +73,6 @@ spec:
             - name: FAULT_LATENCY
               value: {{ . | quote }}
             {{- end }}
-          # No startup probe: the binary is ready in milliseconds.
           readinessProbe:
             httpGet: { path: /readyz, port: http }
             periodSeconds: 2
@@ -98,7 +91,6 @@ spec:
     canary:
       stableService: {{ include "beacon.stableService" . }}
       canaryService: {{ include "beacon.canaryService" . }}
-      # Traefik splits requests by weight, so 20% means 20% of requests, whatever the pod count.
       trafficRouting:
         traefik:
           weightedTraefikServiceName: {{ include "beacon.fullname" . }}
@@ -122,15 +114,12 @@ spec:
       {{- if not .Values.analysis.enabled }}
       scaleDownDelaySeconds: {{ .Values.scaleDownDelaySeconds }}
       {{- else }}
-      # No scaleDownDelaySeconds here: with it set, the controller cancels post-promotion analysis
-      # when the delay ends. Without it, the old pods stay until the analysis has passed.
+      # No scaleDownDelaySeconds: the controller would cancel the post-promotion analysis when the
+      # delay ends. Without it the old pods stay until the analysis has passed.
       {{- end }}
       {{- if .Values.analysis.enabled }}
-      # Before any user sees the new version: a smoke test against the preview Service.
       prePromotionAnalysis:
         templates: [{ templateName: {{ include "beacon.fullname" . }}-smoke }]
-      # After the switch: the same SLO checks as the canary, on real traffic. A failure switches
-      # the active Service back; the old pods are still running until this passes.
       postPromotionAnalysis:
         templates: [{ templateName: {{ include "beacon.fullname" . }}-slo }]
         args:

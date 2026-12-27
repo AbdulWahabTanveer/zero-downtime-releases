@@ -1,5 +1,4 @@
-# The same chart and annotation-based scraping as the live cluster, with a 5s scrape interval so
-# the analysis windows in ci/values-*.yaml can be short. Nothing else is needed for the test.
+# The live chart with a 5s scrape interval, so the analysis windows in CI can be short.
 alertmanager: { enabled: false }
 prometheus-pushgateway: { enabled: false }
 kube-state-metrics: { enabled: false }

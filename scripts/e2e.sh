@@ -1,12 +1,8 @@
 #!/usr/bin/env bash
-# The release test, on a cluster prepared by scripts/kind-up.sh, with steady traffic going
-# through Traefik the way a visitor's would:
-#   1. install 1.0.0;
-#   2. release 2.0.0, a good build: it must be promoted with zero failed requests;
-#   3. release 3.0.0-faulty, which fails 30% of requests: analysis must abort it, users may see
-#      at most the error budget, and afterwards every request must be answered by 2.0.0.
-# Usage: scripts/e2e.sh canary|blueGreen. Needs kubectl, the argo rollouts plugin, helm, jq, yq,
-# curl, and bin/loadgen (make bin/loadgen).
+# Usage: scripts/e2e.sh canary|blueGreen, on a cluster made by scripts/kind-up.sh.
+#
+# Under constant traffic: install 1.0.0, release 2.0.0 (no request may fail), then release
+# 3.0.0-faulty, which the analysis has to abort.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -18,9 +14,7 @@ URL="${URL:-http://127.0.0.1:8080/api/version}"
 LOADGEN="${LOADGEN:-bin/loadgen}"
 RPS="${RPS:-20}"
 OUT="${OUT:-e2e-results/$STRATEGY}"
-# Canary: users meet the faulty build at the first step's weight until analysis aborts it, so at
-# most 20% x 30% = 6% of requests fail in that phase. The test allows 10%.
-# Blue-green: users never meet it; the budget there is zero.
+# 20% of traffic times 30% errors is 6%, plus room for noise. Blue-green allows none.
 BUDGET="${BUDGET:-0.10}"
 V1=1.0.0
 V2=2.0.0
@@ -52,8 +46,7 @@ trap on_exit EXIT
 
 deploy() { # tag colour
   log "release $1 ($2, $STRATEGY)"
-  # Client-side apply: the controller owns the TraefikService weights, and a server-side apply of
-  # the chart would conflict with it over that list.
+  # Server-side apply would conflict with the controller over the TraefikService weights.
   helm upgrade --install "$RELEASE" charts/beacon -n "$NS" -f "ci/values-$STRATEGY.yaml" \
     --server-side=false --set image.tag="$1" --set release.color="$2"
 }

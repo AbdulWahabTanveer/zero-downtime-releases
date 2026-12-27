@@ -1,9 +1,5 @@
-# The live demo at https://releases.demos.bitsaway.com, on a single-node k3s server shared with
-# other services. Argo CD applies this on top of charts/beacon/values.yaml.
-#
-# To release: change image.tag (and release.color, so the change is visible) and merge.
-# To demonstrate a bad release: set image.tag to a "-faulty" tag, or set fault.errorRate, and
-# watch the analysis abort it. Then revert the commit.
+# https://releases.demos.bitsaway.com. Merging a change to image.tag or release.color starts a
+# release there. See docs/runbooks/release.md.
 
 image:
   tag: "1.0.0"
@@ -16,7 +12,6 @@ replicas: 2
 ingress:
   host: releases.demos.bitsaway.com   # TLS ends at the host's nginx; Traefik serves plain HTTP
 
-# Long enough to watch on the page and in Grafana.
 canary:
   steps:
     - setWeight: 20
@@ -33,7 +28,6 @@ analysis:
   # The traffic generator sends 1 req/s, so 20% on the canary is 0.2 req/s; visitors add more.
   minRequestRate: 0.05
 
-# One node: spreading has nothing to spread across.
 spread:
   enabled: false
 

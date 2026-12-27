@@ -1,5 +1,3 @@
-// Samples /api/version and draws one square per answer, so a visitor can watch traffic move
-// between releases. It stops while the tab is hidden, so an idle tab costs the server nothing.
 (() => {
   'use strict';
   const INTERVAL_MS = 250;

@@ -1,4 +1,4 @@
-# Blue-green with the clock sped up (see values-canary.yaml). Thresholds are unchanged.
+# Shorter timings, same thresholds.
 strategy: blueGreen
 ingress:
   host: beacon.ci.local

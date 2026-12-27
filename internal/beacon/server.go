@@ -24,19 +24,17 @@ var webFS embed.FS
 
 var page = template.Must(template.ParseFS(webFS, "web/index.html"))
 
-// Server holds the handlers and the readiness state.
 type Server struct {
 	cfg      Config
 	log      *slog.Logger
 	registry *prometheus.Registry
 	draining atomic.Bool
 
-	// Replaced in tests so faults are deterministic and latency costs no wall time.
+	// Replaced in tests.
 	random func() float64
 	sleep  func(context.Context, time.Duration) error
 }
 
-// New builds a Server with its own metrics registry.
 func New(cfg Config, log *slog.Logger) *Server {
 	s := &Server{
 		cfg:      cfg,
@@ -49,12 +47,9 @@ func New(cfg Config, log *slog.Logger) *Server {
 	return s
 }
 
-// Handler returns the routes. Only user routes are instrumented and subject to faults: probes
-// and scrapes are not user traffic, and counting them would dilute the error ratio the
-// release analysis reads.
+// Handler doesn't count probes and scrapes. They always succeed, so they would dilute the error
+// ratio the release analysis reads.
 func (s *Server) Handler() http.Handler {
-	// Every series carries the version, so dashboards and queries can split by release
-	// without joining on pod labels.
 	reg := prometheus.WrapRegistererWith(prometheus.Labels{"version": s.cfg.Version}, s.registry)
 	requests := prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "http_requests_total",
@@ -74,8 +69,8 @@ func (s *Server) Handler() http.Handler {
 	build.WithLabelValues(s.cfg.Commit, s.cfg.Color).Set(1)
 
 	instrument := func(route string, h http.Handler) http.Handler {
-		// Create the success and error series up front. A series that only appears on the first
-		// error has no rate until a second sample exists, so the first failures would go unseen.
+		// A series that only appears with the first error has no rate until its second sample,
+		// so the first failures would go unseen.
 		for _, code := range []string{"200", "500"} {
 			requests.WithLabelValues(route, "get", code)
 		}
@@ -96,7 +91,7 @@ func (s *Server) Handler() http.Handler {
 	return headers(s.cfg.Version, mux)
 }
 
-// Drain makes readiness fail, so the pod is taken out of Service endpoints while it keeps serving.
+// Drain fails the readiness check. The server keeps answering requests.
 func (s *Server) Drain() { s.draining.Store(true) }
 
 func (s *Server) ready(w http.ResponseWriter, _ *http.Request) {
@@ -131,7 +126,6 @@ func (s *Server) home(w http.ResponseWriter, _ *http.Request) {
 	}
 }
 
-// faulty applies the configured latency and error rate to a user route.
 func (s *Server) faulty(next http.Handler) http.Handler {
 	if s.cfg.FaultErrorRate == 0 && s.cfg.FaultLatency == 0 {
 		return next
@@ -181,23 +175,14 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// Serve runs the HTTP server on ln until ctx is cancelled (SIGTERM in production), then shuts
-// down without dropping requests:
-//
-//  1. readiness fails, so the endpoint controller and the ingress stop sending new requests;
-//  2. after ShutdownDelay it stops accepting connections and lets in-flight requests finish,
-//     closing idle keep-alive connections, for at most ShutdownTimeout.
-//
-// On Kubernetes the preStop hook runs before SIGTERM arrives, so by step 1 the pod has
-// usually already left the endpoints.
+// Serve runs until ctx is cancelled, then fails readiness and lets open requests finish.
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	srv := &http.Server{
 		Handler:           s.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      30 * time.Second,
-		// Longer than the proxy's idle timeout (Traefik: 90s), so the proxy closes idle
-		// connections first and never reuses one this server has just closed.
+		// Longer than Traefik's 90s, so Traefik never reuses a connection this server just closed.
 		IdleTimeout: 120 * time.Second,
 	}
 	errc := make(chan error, 1)

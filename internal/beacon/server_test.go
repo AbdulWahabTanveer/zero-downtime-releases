@@ -3,7 +3,6 @@ package beacon
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -18,7 +17,7 @@ func testConfig() Config {
 }
 
 func newTestServer(cfg Config) *Server {
-	s := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	s := New(cfg, slog.New(slog.DiscardHandler))
 	s.sleep = func(context.Context, time.Duration) error { return nil }
 	return s
 }
@@ -162,11 +161,10 @@ func TestMetrics(t *testing.T) {
 	}
 }
 
-// Shutting down must not fail a request that is already being served, and readiness must flip first.
 func TestServeDrainsInFlightRequests(t *testing.T) {
 	cfg := testConfig()
 	cfg.FaultLatency = 300 * time.Millisecond // a slow request that is in flight when SIGTERM arrives
-	s := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	s := New(cfg, slog.New(slog.DiscardHandler))
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

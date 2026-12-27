@@ -1,6 +1,5 @@
-// Package beacon is a small HTTP service that reports which release answered a request.
-// It exists to be released: it has the probes, metrics and shutdown behaviour a progressive
-// delivery controller relies on, and a fault switch so a bad release can be demonstrated.
+// Package beacon is a small HTTP service that reports which release answered a request, and can
+// be told to fail.
 package beacon
 
 import (
@@ -9,30 +8,25 @@ import (
 	"time"
 )
 
-// Config is read from the environment once at startup.
 type Config struct {
 	Port    string // PORT
-	Version string // APP_VERSION: shown on the page, set on every metric
+	Version string // APP_VERSION
 	Commit  string // GIT_SHA
-	Color   string // APP_COLOR: a CSS colour for the page, so two releases are easy to tell apart
-	Pod     string // POD_NAME, from the downward API
+	Color   string // APP_COLOR
+	Pod     string // POD_NAME
 
-	// Fault injection, for demonstrating a bad release. Applies to user routes only, never to
-	// probes or /metrics: a release that serves errors but passes its probes is exactly the
-	// failure that readiness checks miss and metric analysis catches.
+	// Faults only hit user routes. A release that fails requests but passes its probes is the
+	// case that readiness checks miss.
 	FaultErrorRate float64       // FAULT_ERROR_RATE: share of requests answered with 500, 0..1
 	FaultLatency   time.Duration // FAULT_LATENCY: added to every user request, e.g. 400ms
 
-	// ShutdownDelay is how long to keep serving after readiness starts failing. On Kubernetes
-	// the preStop hook already waits, so it defaults to 0.
+	// Extra time to keep serving after readiness fails. On Kubernetes the preStop hook does this.
 	ShutdownDelay time.Duration // SHUTDOWN_DELAY
-	// ShutdownTimeout bounds how long in-flight requests may take to finish. Keep it below
-	// terminationGracePeriodSeconds minus the preStop wait.
+	// Keep this below terminationGracePeriodSeconds minus the preStop wait.
 	ShutdownTimeout time.Duration // SHUTDOWN_TIMEOUT
 }
 
-// ConfigFromEnv builds a Config from getenv (os.Getenv in production) and rejects bad values,
-// so a typo in a fault setting fails the pod at startup instead of silently doing nothing.
+// ConfigFromEnv rejects bad values, so a typo stops the pod at startup.
 func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	c := Config{
 		Port:            or(getenv("PORT"), "8080"),
@@ -71,7 +65,7 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	return c, nil
 }
 
-// A fixed palette keeps the page readable and avoids putting arbitrary input into CSS.
+// A fixed list, so nothing from the environment ends up in the page's CSS.
 var colors = map[string]string{
 	"blue":   "#2563eb",
 	"green":  "#16a34a",

@@ -1,5 +1,3 @@
-# Everything CI does, runnable locally. Needs Go and Docker; kind, kubectl, the argo rollouts
-# kubectl plugin, helm, yq and jq for the kind-* and e2e targets; helm, yq and kubeconform for validate.
 CLUSTER  ?= zdr
 NS       ?= zero-downtime
 STRATEGY ?= canary
@@ -26,20 +24,18 @@ run:
 bin/loadgen:
 	go build -o bin/loadgen ./cmd/loadgen
 
-# A kind cluster with Traefik, Prometheus and Argo Rollouts, and three builds of the app loaded.
-# The page is then at http://beacon.ci.local:8080 (add "127.0.0.1 beacon.ci.local" to your hosts file).
+# The page is at http://beacon.ci.local:8080 if you add "127.0.0.1 beacon.ci.local" to your hosts file.
 kind-up:
 	CLUSTER=$(CLUSTER) NS=$(NS) scripts/kind-up.sh
 
-# The release test: a good release with zero failed requests, then a faulty one that must be aborted.
-# STRATEGY=canary or STRATEGY=blueGreen; run `make kind-reset` between the two.
+# STRATEGY=canary or blueGreen. Run `make kind-reset` in between.
 e2e: bin/loadgen
 	NS=$(NS) scripts/e2e.sh $(STRATEGY)
 
 kind-reset:
 	-helm uninstall beacon -n $(NS) --wait
 
-# Argo Rollouts' UI on http://localhost:3100, through your own kubeconfig.
+# http://localhost:3100
 kind-dashboard:
 	kubectl argo rollouts dashboard -n $(NS)
 

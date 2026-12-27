@@ -1,9 +1,7 @@
 name: release
 
-# On a version tag (v1.2.3): build the image for amd64 and arm64 and push it to GHCR as 1.2.3,
-# plus 1.2.3-faulty, the same code built to fail 30% of requests, for demonstrating an abort.
-# Nothing here talks to a cluster: a release reaches the live demo when live/values.yaml points
-# at the new tag and Argo CD syncs it.
+# v1.2.3 publishes 1.2.3, and 1.2.3-faulty, which fails 30% of requests. The live site doesn't
+# change until live/values.yaml names the new tag.
 on:
   push:
     tags: ["v*.*.*"]

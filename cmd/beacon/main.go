@@ -1,5 +1,4 @@
-// Command beacon serves the release-reporting HTTP service. Configuration is environment only;
-// see internal/beacon/config.go.
+// Command beacon is configured by environment only, see internal/beacon/config.go.
 package main
 
 import (

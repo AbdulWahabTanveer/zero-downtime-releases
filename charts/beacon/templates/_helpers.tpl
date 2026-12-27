@@ -22,7 +22,6 @@ app.kubernetes.io/instance: {{ .root.Release.Name }}
 app.kubernetes.io/component: {{ .component }}
 {{- end -}}
 
-{{/* Restricted Pod Security Standard, for every pod the chart creates. */}}
 {{- define "beacon.podSecurityContext" -}}
 runAsNonRoot: true
 runAsUser: 65532
@@ -38,13 +37,11 @@ capabilities: { drop: [ALL] }
 seccompProfile: { type: RuntimeDefault }
 {{- end -}}
 
-{{/* Service names. Canary: stable + canary. Blue-green: active + preview. */}}
 {{- define "beacon.stableService" -}}{{ include "beacon.fullname" . }}-stable{{- end -}}
 {{- define "beacon.canaryService" -}}{{ include "beacon.fullname" . }}-canary{{- end -}}
 {{- define "beacon.activeService" -}}{{ include "beacon.fullname" . }}-active{{- end -}}
 {{- define "beacon.previewService" -}}{{ include "beacon.fullname" . }}-preview{{- end -}}
 
-{{/* PromQL selector for the pods of one ReplicaSet, by the hash Argo Rollouts gives it. */}}
 {{- define "beacon.podsOf" -}}
 namespace="{{ .Release.Namespace }}", app_kubernetes_io_instance="{{ .Release.Name }}", rollouts_pod_template_hash="{{ "{{" }}args.pod-hash{{ "}}" }}"
 {{- end -}}

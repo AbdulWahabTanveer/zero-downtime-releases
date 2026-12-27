@@ -1,5 +1,4 @@
-# Traefik as the live cluster runs it (NodePort 30080, CRD provider on, metrics scraped by
-# annotation), minus the parts that only matter behind the host's nginx.
+# The live settings, minus what only matters behind nginx.
 deployment:
   replicas: 1
   podAnnotations:
