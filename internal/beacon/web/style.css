@@ -21,7 +21,7 @@ h2 { font-size: 1.15rem; margin: 0 0 0.5rem; }
 .hint { color: var(--muted); font-size: 0.92rem; max-width: 44rem; }
 code { font-size: 0.9em; }
 
-.strip { display: grid; grid-template-columns: repeat(30, 1fr); gap: 3px; margin: 1rem 0; min-height: 4.5rem; }
+.strip { display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); align-content: start; gap: 3px; margin: 1rem 0; min-height: 4.5rem; }
 .sq { aspect-ratio: 1; border-radius: 2px; background: var(--line); }
 .sq.failed { background: #fff; outline: 2px solid var(--bad); outline-offset: -2px; }
 
